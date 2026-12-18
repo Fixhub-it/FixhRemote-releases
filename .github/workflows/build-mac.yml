@@ -2,13 +2,15 @@
 #
 # Lives in the PUBLIC repository Fixhub-it/FixhRemote-releases, where Actions minutes are
 # free; the source stays in the private repository Fixhub-it/fixhremote, fetched with a
-# token. Started by scripts\release.ps1 on the Windows PC (never by hand, normally): it
-# builds the commit of the release and adds FixhRemote-macos.zip and FixhRemote.dmg to the
-# private DRAFT release; release.ps1 then signs the zip with the release key and publishes.
+# read-only token. Started by scripts\release.ps1 on the Windows PC (never by hand,
+# normally): it builds the commit of the release and leaves FixhRemote-macos.zip and
+# FixhRemote.dmg as the run's artifact (kept 3 days; only the app, never the source);
+# release.ps1 downloads them, signs the zip with the release key and publishes.
 # Copy of record: macos/workflow/build-mac.yml in the private repository.
 #
 # Secrets of this repository:
-#   FIXHREMOTE_SOURCE_TOKEN  fine-grained token, only Fixhub-it/fixhremote, Contents: read and write
+#   FIXHREMOTE_SOURCE_TOKEN  fine-grained token, only Fixhub-it/fixhremote, Contents: read
+#                            (the same read-only token as the FixhRemote server)
 #   MAC_CERT_P12             the NG Lab code-signing certificate (.p12, base64)
 #   MAC_CERT_PASSWORD        its password
 #
@@ -23,9 +25,6 @@ on:
         required: true
       commit:
         description: 'Commit of Fixhub-it/fixhremote to build'
-        required: true
-      release_id:
-        description: 'Id of the draft release in Fixhub-it/fixhremote'
         required: true
 
 permissions:
@@ -80,16 +79,11 @@ jobs:
         working-directory: src
         run: macos/build.sh "${{ inputs.version }}" "$SIGN_ID"
 
-      - name: Add to the draft release
-        working-directory: src/dist/mac
-        env:
-          TOKEN: ${{ secrets.FIXHREMOTE_SOURCE_TOKEN }}
-          RELEASE: ${{ inputs.release_id }}
-        run: |
-          for f in FixhRemote-macos.zip FixhRemote.dmg; do
-            curl -sSf -o /dev/null -X POST \
-              -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/octet-stream" \
-              --data-binary "@$f" \
-              "https://uploads.github.com/repos/Fixhub-it/fixhremote/releases/$RELEASE/assets?name=$f"
-            echo "uploaded $f"
-          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixhremote-mac-${{ inputs.version }}
+          path: |
+            src/dist/mac/FixhRemote-macos.zip
+            src/dist/mac/FixhRemote.dmg
+          retention-days: 3
+          if-no-files-found: error
